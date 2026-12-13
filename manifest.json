@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "דילוג פרסומות כאן 88",
+  "short_name": "88 בלי פרסומות",
+  "version": "1.0.0",
+  "description": "מזהה הפסקות פרסומות בשידור החי של כאן 88, משתיק את הרדיו ומנגן במקום פלייליסט מספוטיפיי, ואז חוזר לרדיו.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxFatZgrpqnWDoEM95HdWxrfdzVvazU89rvuEhTAbnPm28YFdaqSouds+aiZggwoWiDx41aZt49M9j0FYKVnxz5Q222BxekOAZ8P+8te+NkmybdA57TNy0Bx95PZ5zaMzOQhlq8wJKa9vlSZzLmBxDfU4hwQX7d0+6VC3crtua03OumjEk21ZkY0aHlwCz8HaP7D8ooXn0ZRSqUl9gbgGjZAa2O6y1p8yCI5e5cpyc12O3sFswW8pFBaPh/zqH+gVXEBHTwxuCc9eP/XD7x9eSrImHonKl6LRtdJYehwNBVgjAemyMNkBoKBU9fgXvc19O+F9uuuravZXyvt+Ip0L2QIDAQAB",
+  "default_locale": "he",
+  "permissions": ["storage", "tabs", "identity", "scripting"],
+  "host_permissions": [
+    "https://www.kan.org.il/*",
+    "https://kan.org.il/*",
+    "https://open.spotify.com/*",
+    "https://accounts.spotify.com/*",
+    "https://api.spotify.com/*"
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.kan.org.il/*", "https://kan.org.il/*"],
+      "js": ["content-kan.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": ["https://open.spotify.com/*"],
+      "js": ["content-spotify.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "דילוג פרסומות כאן 88",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "options_page": "options.html",
+  "commands": {
+    "toggle-break": {
+      "suggested_key": { "default": "Alt+Shift+S" },
+      "description": "פרסומת עכשיו / חזרה לרדיו"
+    }
+  }
+}

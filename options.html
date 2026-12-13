@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>הגדרות: 88 בלי פרסומות</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { max-width: 720px; margin: 0 auto; padding: 20px; }
+    #log { height: 260px; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; white-space: pre-wrap; }
+    .saved { color: var(--green); margin-inline-start: 8px; }
+  </style>
+</head>
+<body>
+  <h1>88 בלי פרסומות: הגדרות</h1>
+  <p class="muted">כשיש הפסקת פרסומות בכאן 88, התוסף משתיק את לשונית הרדיו ומנגן את הפלייליסט שלך בספוטיפיי. כשההפסקה נגמרת, ספוטיפיי נעצר והרדיו חוזר.</p>
+
+  <h2>1. הפלייליסט</h2>
+  <div class="card">
+    <label for="playlistUrl">קישור לפלייליסט בספוטיפיי (שיתוף ← העתק קישור)</label>
+    <input type="text" id="playlistUrl" class="ltr" placeholder="https://open.spotify.com/playlist/...">
+    <div class="muted" id="playlistCheck"></div>
+  </div>
+
+  <h2>2. איך לנגן את ספוטיפיי</h2>
+  <div class="card">
+    <label class="inline"><input type="radio" name="driver" value="tab"> לשונית ספוטיפיי בכרום (בלי הגדרה, מומלץ להתחלה)</label>
+    <div class="muted">התוסף פותח את open.spotify.com בלשונית מוצמדת ולוחץ שם על נגן ועצור. פעם אחת בכל פתיחה של כרום צריך ללחוץ בעצמך על נגן בלשונית הזו, כי כרום לא נותן לאתר להתחיל צליל בלי לחיצה ראשונה.</div>
+    <div class="row" style="margin-top:6px"><button id="prepare">פתח עכשיו את לשונית ספוטיפיי</button></div>
+
+    <label class="inline" style="margin-top:12px"><input type="radio" name="driver" value="api"> חיבור לחשבון ספוטיפיי (עובד גם עם האפליקציה במחשב)</label>
+    <div id="apiBox">
+      <ol class="muted">
+        <li>נכנסים ל-<code>developer.spotify.com/dashboard</code> עם חשבון הספוטיפיי ויוצרים אפליקציה (Create app).</li>
+        <li>ב-Redirect URI מדביקים בדיוק את זה: <code id="redirect">…</code></li>
+        <li>מסמנים Web API, שומרים, ומעתיקים את ה-Client ID לכאן.</li>
+      </ol>
+      <label for="clientId">Client ID</label>
+      <input type="text" id="clientId" class="ltr">
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="connect">התחבר לספוטיפיי</button>
+        <button id="disconnect">נתק</button>
+        <span id="connState" class="muted"></span>
+      </div>
+      <label for="deviceName">שם המכשיר לנגן בו (ריק = המכשיר הפעיל)</label>
+      <div class="row">
+        <input type="text" id="deviceName" style="flex:1">
+        <button id="devices">הצג מכשירים</button>
+      </div>
+      <div class="muted" id="deviceList"></div>
+      <label class="inline"><input type="checkbox" id="shuffle"> ערבוב כשמתחילים את הפלייליסט</label>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <button id="testPlay">בדיקה: נגן</button>
+      <button id="testPause">בדיקה: עצור</button>
+      <span id="testResult" class="muted"></span>
+    </div>
+  </div>
+
+  <h2>3. מתי זו הפסקה</h2>
+  <div class="card">
+    <label class="inline"><input type="checkbox" id="only88"> רק כשמנגן כאן 88 (לא תחנות אחרות של כאן)</label><br>
+    <label class="inline"><input type="checkbox" id="detectNoSong"> כשאתר כאן לא מזהה שיר במשך <input type="number" id="noSongDelaySec" min="5" max="300"> שניות</label>
+    <div class="muted">זה תופס פרסומות וגם קטעי דיבור ארוכים. אם זה מקפיץ גם כשהשדרן מדבר ואתה רוצה לשמוע אותו, הגדל את מספר השניות או כבה.</div>
+    <label class="inline"><input type="checkbox" id="detectKeywords"> כשמופיעה אחת מהמילים האלה במקום שם השיר:</label>
+    <input type="text" id="keywords">
+    <label class="inline"><input type="checkbox" id="detectStaleSong"> כשאותו שיר מוצג יותר מ-<input type="number" id="staleSongMin" min="3" max="30"> דקות (למקרה שהאתר לא מנקה את שם השיר בזמן פרסומות)</label>
+  </div>
+
+  <h2>4. חזרה לרדיו</h2>
+  <div class="card">
+    <label class="inline"><input type="checkbox" id="returnOnNewSong"> לחזור כשמזוהה שיר חדש, אבל לא לפני <input type="number" id="minBreakSec" min="0" max="600"> שניות</label><br>
+    <label class="inline">בכל מקרה לחזור אחרי <input type="number" id="maxBreakSec" min="30" max="1800"> שניות</label><br>
+    <label class="inline">אחרי חזרה, לא לקפוץ שוב לפני <input type="number" id="cooldownSec" min="0" max="900"> שניות</label>
+  </div>
+
+  <div class="row"><button class="primary" id="save">שמור</button><span id="saved" class="saved"></span></div>
+
+  <h2>יומן אירועים</h2>
+  <p class="muted">מה התוסף ראה ומה עשה. אם הזיהוי מפספס או קופץ סתם, העתק את היומן ושלח לי אותו כדי לכוונן.</p>
+  <div class="row"><button id="copyLog">העתק יומן</button><button id="clearLog">נקה יומן</button><span id="logMsg" class="muted"></span></div>
+  <div class="card" id="log"></div>
+
+  <script src="options.js" type="module"></script>
+</body>
+</html>
