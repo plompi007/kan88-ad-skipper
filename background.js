@@ -3,6 +3,7 @@
 import { DEFAULTS, getSettings } from './settings.js';
 import * as spotifyApi from './spotify-api.js';
 import * as spotifyTab from './spotify-tab.js';
+import * as audioLearn from './audio-learn.js';
 
 // ---------- יומן אירועים (לכיוונון הזיהוי) ----------
 const LOG_MAX = 400;
@@ -35,6 +36,7 @@ const EMPTY_STATE = {
   songAtBreak: '',
   cooldownUntil: 0,
   lastError: '',
+  tabCapture: false, // מאזינים לשמע דרך הלשונית כולה (אחרי אישור בלחיצה)
 };
 
 async function getState() {
@@ -79,6 +81,23 @@ function keywordRegex(settings) {
   return words.length ? new RegExp(words.join('|'), 'i') : null;
 }
 
+// ---------- השתקת הרדיו ----------
+async function sendOffscreen(type, data = {}) {
+  try {
+    return await chrome.runtime.sendMessage({ target: 'offscreen', type, ...data });
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
+
+async function setRadioMuted(s, muted) {
+  if (s.tabCapture) {
+    await sendOffscreen('offscreen-mute', { muted });
+  } else if (s.kanTabId != null) {
+    await chrome.tabs.update(s.kanTabId, { muted }).catch(() => {});
+  }
+}
+
 // ---------- הפסקה: התחלה וסיום ----------
 let busy = false;
 
@@ -100,9 +119,8 @@ async function startBreak(reason) {
       await log('spotify-error', { reason, note: res.error });
       return;
     }
-    if (s.kanTabId != null) {
-      await chrome.tabs.update(s.kanTabId, { muted: true }).catch(() => {});
-    }
+    await setRadioMuted(s, true);
+    await audioLearn.breakStarted(reason, log);
     await setState({
       mode: 'break',
       breakStart: Date.now(),
@@ -123,9 +141,7 @@ async function endBreak(reason) {
     const settings = await getSettings();
     const s = await getState();
     if (s.mode !== 'break') return;
-    if (s.kanTabId != null) {
-      await chrome.tabs.update(s.kanTabId, { muted: false }).catch(() => {});
-    }
+    await setRadioMuted(s, false);
     const res = await driverFor(settings).pause(settings);
     const secs = Math.round((Date.now() - s.breakStart) / 1000);
     await setState({
@@ -136,6 +152,7 @@ async function endBreak(reason) {
       lastError: res.ok ? '' : res.error || '',
     });
     await log('break-end', { reason, seconds: secs, song: s.song, note: res.ok ? res.note : res.error });
+    await audioLearn.breakEnded(reason, log);
   } finally {
     busy = false;
   }
@@ -153,6 +170,13 @@ async function evaluate() {
     if (s.kanTabId == null) return endBreak('radio-closed');
     if (elapsed >= settings.maxBreakSec) return endBreak('max-time');
     if (
+      s.breakReason === 'sound' &&
+      audioLearn.isHearing() &&
+      audioLearn.secondsSinceMatch() >= settings.soundReturnSec
+    ) {
+      return endBreak('sound-ended');
+    }
+    if (
       settings.returnOnNewSong &&
       elapsed >= settings.minBreakSec &&
       s.song &&
@@ -165,6 +189,8 @@ async function evaluate() {
 
   if (!settings.enabled || !s.kanPlaying || s.kanTabId == null) return;
   if (settings.only88 && !s.kan88) return;
+  // צליל מוכר הוא סימן חזק, אז הוא לא מחכה לסוף זמן ההמתנה אחרי חזרה
+  if (settings.detectSound && audioLearn.streak() >= settings.soundConsecutive) return startBreak('sound');
   if (now < s.cooldownUntil) return;
 
   const re = settings.detectKeywords ? keywordRegex(settings) : null;
@@ -221,6 +247,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'kan-state':
         await onKanState(msg, sender.tab?.id ?? null);
         return {};
+      case 'audio-hashes': {
+        const s = await getState();
+        if (msg.source === 'element' && (s.tabCapture || (s.kanTabId != null && sender.tab?.id !== s.kanTabId))) return {};
+        const settings = await getSettings();
+        await audioLearn.onHashes({ ...msg, threshold: settings.soundThreshold }, { log, kanPlaying: s.kanPlaying });
+        await evaluate();
+        return {};
+      }
+      case 'audio-error':
+        await log('audio-error', { note: msg.error });
+        return {};
+      case 'tab-capture-start':
+        return startTabCapture(msg.streamId);
+      case 'tab-capture-ended':
+        await tabCaptureStopped('ended');
+        return {};
+      case 'forget-sounds':
+        await audioLearn.forget(log);
+        return {};
       case 'kan-heartbeat': {
         const s = await getState();
         if (sender.tab?.id === s.kanTabId && Boolean(msg.playing) !== s.kanPlaying) {
@@ -241,7 +286,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case 'get-status': {
         const [s, settings] = await Promise.all([getState(), getSettings()]);
-        return { state: s, settings, connected: await spotifyApi.isConnected() };
+        await audioLearn.ensureLoaded();
+        return { state: s, settings, connected: await spotifyApi.isConnected(), audio: audioLearn.info() };
       }
       case 'set-enabled': {
         await chrome.storage.local.set({ settings: { ...(await getSettings()), enabled: Boolean(msg.enabled) } });
@@ -296,8 +342,60 @@ async function toggleBreak() {
   return { state: await getState() };
 }
 
-chrome.commands.onCommand.addListener((cmd) => {
-  if (cmd === 'toggle-break') toggleBreak();
+// ---------- האזנה דרך הלשונית כולה (כשהאתר לא נותן לשמוע את הנגן ישירות) ----------
+async function ensureOffscreen() {
+  const ctxs = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
+  if (ctxs.length) return;
+  await chrome.offscreen.createDocument({
+    url: 'offscreen.html',
+    reasons: ['USER_MEDIA'],
+    justification: 'להאזין לשידור של כאן 88 כדי לזהות פרסומות',
+  });
+}
+
+async function startTabCapture(streamId) {
+  const s = await getState();
+  if (!streamId) return { ok: false, error: 'no-stream-id' };
+  await ensureOffscreen();
+  const res = await sendOffscreen('offscreen-start', { streamId, muted: s.mode === 'break' });
+  if (!res?.ok) {
+    await log('tab-capture-error', { note: res?.error });
+    return { ok: false, error: res?.error || 'לא הצלחתי להאזין ללשונית' };
+  }
+  if (s.kanTabId != null) {
+    await chrome.tabs.update(s.kanTabId, { muted: false }).catch(() => {});
+    chrome.tabs.sendMessage(s.kanTabId, { type: 'listen-element', on: false }).catch(() => {});
+  }
+  await setState({ tabCapture: true });
+  await log('tab-capture-on', {});
+  return { ok: true };
+}
+
+async function tabCaptureStopped(why) {
+  const s = await getState();
+  if (!s.tabCapture) return;
+  await sendOffscreen('offscreen-stop');
+  await setState({ tabCapture: false });
+  if (s.kanTabId != null) {
+    if (s.mode === 'break') await chrome.tabs.update(s.kanTabId, { muted: true }).catch(() => {});
+    chrome.tabs.sendMessage(s.kanTabId, { type: 'listen-element', on: true }).catch(() => {});
+  }
+  await log('tab-capture-off', { note: why });
+}
+
+chrome.commands.onCommand.addListener(async (cmd, tab) => {
+  if (cmd !== 'toggle-break') return;
+  const s = await getState();
+  // לחיצה על הקיצור בלשונית של כאן היא גם אישור להאזין לה, אם עדיין לא שומעים אותה
+  if (!s.tabCapture && tab?.id != null && tab.id === s.kanTabId && audioLearn.info().status !== 'ok') {
+    try {
+      const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+      await startTabCapture(streamId);
+    } catch (e) {
+      await log('tab-capture-error', { note: String(e?.message || e) });
+    }
+  }
+  await toggleBreak();
 });
 
 // לשונית הרדיו נסגרה או ניווטה הלאה
@@ -305,6 +403,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   const s = await getState();
   if (tabId === s.kanTabId) {
     if (s.mode === 'break') await endBreak('radio-closed');
+    await tabCaptureStopped('tab-closed');
     await setState({ kanTabId: null, kanPlaying: false, song: '', emptySince: 0 });
   }
   await spotifyTab.forgetTab(tabId);

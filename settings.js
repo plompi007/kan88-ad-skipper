@@ -10,14 +10,18 @@ export const DEFAULTS = {
   only88: true,
   detectKeywords: true,
   keywords: 'פרסומת, פרסומות, תשדיר, חסות, פרומו, advert, commercial',
-  detectNoSong: true,
+  detectSound: true, // זיהוי לפי הצליל: פרסומות וג'ינגלים שכבר נלמדו
+  soundThreshold: 0.25, // כמה שונה מותר להיות (0 = זהה לגמרי, 0.5 = לא קשור)
+  soundConsecutive: 2, // כמה שניות ברצף של התאמה לפני שעוברים לספוטיפיי
+  soundReturnSec: 20, // כמה שניות בלי פרסומת מוכרת לפני חזרה לרדיו
+  detectNoSong: false,
   noSongDelaySec: 20,
   detectStaleSong: false,
   staleSongMin: 8,
   // חזרה לרדיו
   returnOnNewSong: true,
-  minBreakSec: 45,
-  maxBreakSec: 180,
+  minBreakSec: 30,
+  maxBreakSec: 240,
   cooldownSec: 60,
 };
 

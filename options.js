@@ -4,8 +4,8 @@ const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 
 const TEXT = ['playlistUrl', 'clientId', 'deviceName', 'keywords'];
-const NUM = ['noSongDelaySec', 'staleSongMin', 'minBreakSec', 'maxBreakSec', 'cooldownSec'];
-const BOOL = ['shuffle', 'only88', 'detectNoSong', 'detectKeywords', 'detectStaleSong', 'returnOnNewSong'];
+const NUM = ['noSongDelaySec', 'staleSongMin', 'minBreakSec', 'maxBreakSec', 'cooldownSec', 'soundConsecutive', 'soundThreshold', 'soundReturnSec'];
+const BOOL = ['shuffle', 'only88', 'detectSound', 'detectNoSong', 'detectKeywords', 'detectStaleSong', 'returnOnNewSong'];
 
 function driver() {
   return document.querySelector('input[name=driver]:checked')?.value || 'tab';
@@ -37,7 +37,9 @@ async function load() {
 }
 
 async function refreshConn() {
-  const { connected } = await send({ type: 'get-status' });
+  const { connected, audio } = await send({ type: 'get-status' });
+  const l = audio?.learnedSec || 0;
+  $('learnedInfo').textContent = l ? `למדתי ${Math.floor(l / 60)} דק' ו-${l % 60} שנ' של פרסומות.` : 'עוד לא למדתי פרסומות.';
   $('connState').textContent = connected ? 'מחובר ✓' : 'לא מחובר';
   $('connState').className = connected ? 'ok' : 'muted';
 }
@@ -65,6 +67,16 @@ const LABELS = {
   'spotify-error': 'שגיאת ספוטיפיי',
   'spotify-blocked': 'כרום חסם ניגון',
   error: 'שגיאה',
+  learned: 'למדתי',
+  unlearned: 'מחקתי מהלמידה',
+  'false-alarm': 'קפיצה בטעות',
+  'forgot-all': 'שכחתי הכול',
+  'audio-ok': 'שומע את הרדיו',
+  'audio-silent': 'לא שומע את הרדיו',
+  'audio-error': 'בעיה בהאזנה',
+  'tab-capture-on': 'מאזין ללשונית',
+  'tab-capture-off': 'הפסקתי להאזין ללשונית',
+  'tab-capture-error': 'בעיה בהאזנה ללשונית',
 };
 
 function fmt(e) {
@@ -75,6 +87,7 @@ function fmt(e) {
   if (e.seconds != null) parts.push(`${e.seconds} שנ'`);
   if (e.note) parts.push(`· ${e.note}`);
   if (e.source && e.type === 'song') parts.push(`· ${e.source}`);
+  if (e.total != null) parts.push(`· סה"כ ${e.total} שנ'`);
   return parts.join(' ');
 }
 
@@ -130,6 +143,11 @@ $('copyLog').addEventListener('click', async () => {
   await navigator.clipboard.writeText(log.map(fmt).join('\n'));
   $('logMsg').textContent = 'הועתק ✓';
   setTimeout(() => ($('logMsg').textContent = ''), 2000);
+});
+$('forget').addEventListener('click', async () => {
+  if (!confirm('למחוק את כל הפרסומות שלמדתי?')) return;
+  await send({ type: 'forget-sounds' });
+  refreshConn();
 });
 $('clearLog').addEventListener('click', async () => {
   await send({ type: 'clear-log' });
