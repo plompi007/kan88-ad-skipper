@@ -1,7 +1,7 @@
 export const DEFAULTS = {
   enabled: true,
   // ספוטיפיי
-  playlistUrl: '',
+  playlistUrl: 'https://open.spotify.com/playlist/4aS0NScs5WPLEsuDZwnJ3g',
   driver: 'tab', // tab = לשונית ספוטיפיי בדפדפן, api = חיבור לחשבון (עובד גם עם האפליקציה במחשב)
   clientId: '',
   deviceName: '',
@@ -23,7 +23,9 @@ export const DEFAULTS = {
 
 export async function getSettings() {
   const { settings } = await chrome.storage.local.get('settings');
-  return { ...DEFAULTS, ...(settings || {}) };
+  const merged = { ...DEFAULTS, ...(settings || {}) };
+  if (!merged.playlistUrl) merged.playlistUrl = DEFAULTS.playlistUrl;
+  return merged;
 }
 
 export async function saveSettings(patch) {
