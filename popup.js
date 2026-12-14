@@ -17,7 +17,7 @@ async function render() {
     $('mode').textContent = `🎵 ספוטיפיי מנגן (${secs} שנ')`;
     $('radio').textContent =
       s.breakReason === 'sound'
-        ? `סיבה: ${REASONS.sound}. חוזר לרדיו אחרי ${settings.soundReturnSec} שנ' בלי פרסומת מוכרת.`
+        ? `סיבה: ${REASONS.sound}. חוזר לרדיו כשההפסקה נגמרת (הפסקה רגילה: כ-${audio?.typicalSec || 150} שנ').`
         : `סיבה: ${REASONS[s.breakReason] || s.breakReason}. לחץ שוב כשהפרסומות נגמרות, כדי שאלמד אותן.`;
     $('toggle').textContent = 'חזרה לרדיו';
   } else {

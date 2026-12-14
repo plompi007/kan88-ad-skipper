@@ -169,10 +169,13 @@ async function evaluate() {
     if (!settings.enabled) return endBreak('disabled');
     if (s.kanTabId == null) return endBreak('radio-closed');
     if (elapsed >= settings.maxBreakSec) return endBreak('max-time');
+    // חוזרים כשכבר כמה שניות לא נשמע צליל מוכר, אבל רק אם הצליל האחרון היה סוף של הפסקה,
+    // או שעבר כבר בערך האורך הרגיל של הפסקה. אחרי הקלטת הפתיחה יכולות לבוא פרסומות חדשות.
     if (
       s.breakReason === 'sound' &&
       audioLearn.isHearing() &&
-      audioLearn.secondsSinceMatch() >= settings.soundReturnSec
+      audioLearn.secondsSinceMatch() >= settings.soundReturnSec &&
+      (audioLearn.lastMatchPos() === 'end' || elapsed >= (await audioLearn.typicalBreakSec()))
     ) {
       return endBreak('sound-ended');
     }

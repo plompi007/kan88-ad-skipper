@@ -6,12 +6,14 @@ import './fingerprint.js';
 const FP = globalThis.KanFP;
 const K = 60; // חלון השוואה: 60 פריימים, כ-2.6 שניות
 const RECENT_MAX = 1200; // כ-50 שניות אחרונות
-const PRE_ROLL = 70; // כ-3 שניות לפני הלחיצה (בדרך כלל לוחצים קצת אחרי שהפרסומת התחילה)
+const PRE_ROLL = 140; // כ-6 שניות לפני הלחיצה, כדי שההקלטה שפותחת את ההפסקה תיכנס גם בלחיצה מאוחרת
 const TRIM_END = 47; // כ-2 שניות לפני הלחיצה על חזרה (שם כבר חזר שיר)
 const MIN_SEGMENT = 140; // קטע קצר מ-6 שניות לא נשמר
 const LIB_MAX = 56000; // כ-40 דקות של פרסומות
 const FALSE_ALARM_SEC = 30;
 const SILENT_SEC = 10;
+const EDGE = 350; // כ-15 שניות: תחילת קטע שנלמד בלחיצה = פתיחת הפסקה, סופו = סוף הפסקה
+const DEFAULT_BREAK_SEC = 150;
 
 let lib = null; // [{ id, created, hashes: Uint32Array }]
 let recent = [];
@@ -28,12 +30,14 @@ const audio = {
   streak: 0,
   lastMatchAt: 0,
   lastMatch: null,
+  lastMatchPos: '', // start | mid | end: איפה בהפסקה נמצא הצליל המוכר האחרון
 };
+let breakLens = null;
 
 async function loadLib() {
   if (lib) return lib;
   const { adLibrary = [] } = await chrome.storage.local.get('adLibrary');
-  lib = adLibrary.map((s) => ({ id: s.id, created: s.created, hashes: FP.decode(s.b64) }));
+  lib = adLibrary.map((s) => ({ id: s.id, created: s.created, kind: s.kind || 'auto', hashes: FP.decode(s.b64) }));
   return lib;
 }
 
@@ -41,7 +45,7 @@ async function saveLib() {
   let total = lib.reduce((n, s) => n + s.hashes.length, 0);
   while (total > LIB_MAX && lib.length > 1) total -= lib.shift().hashes.length;
   await chrome.storage.local.set({
-    adLibrary: lib.map((s) => ({ id: s.id, created: s.created, b64: FP.encode(s.hashes) })),
+    adLibrary: lib.map((s) => ({ id: s.id, created: s.created, kind: s.kind, b64: FP.encode(s.hashes) })),
   });
 }
 
@@ -52,7 +56,7 @@ function libFrames() {
 async function addSegment(frames, log, why) {
   if (frames.length < MIN_SEGMENT) return;
   await loadLib();
-  lib.push({ id: Date.now(), created: Date.now(), hashes: Uint32Array.from(frames) });
+  lib.push({ id: Date.now(), created: Date.now(), kind: why === 'manual' ? 'manual' : 'auto', hashes: Uint32Array.from(frames) });
   await saveLib();
   await log('learned', { seconds: Math.round(frames.length * 0.043), note: why, total: Math.round(libFrames() * 0.043) });
 }
@@ -66,7 +70,8 @@ async function removeAround(match, log) {
   const a = Math.max(0, match.offset - 40);
   const b = Math.min(seg.hashes.length, match.offset + K + 40);
   const parts = [seg.hashes.slice(0, a), seg.hashes.slice(b)].filter((p) => p.length >= MIN_SEGMENT);
-  lib.splice(i, 1, ...parts.map((h, j) => ({ id: seg.id + j + 1, created: seg.created, hashes: h })));
+  // אחרי חיתוך כבר לא ידוע איפה בהפסקה נמצא כל חלק
+  lib.splice(i, 1, ...parts.map((h, j) => ({ id: seg.id + j + 1, created: seg.created, kind: 'auto', hashes: h })));
   await saveLib();
   await log('unlearned', { seconds: Math.round((b - a) * 0.043) });
 }
@@ -109,7 +114,12 @@ export async function onHashes(msg, { log, kanPlaying }) {
     const m = FP.bestMatch(win, lib);
     audio.lastBer = m.ber;
     matched = m.ber < (msg.threshold ?? 0.25);
-    if (matched) audio.lastMatch = { id: lib[m.segment].id, offset: m.offset, ber: m.ber };
+    if (matched) {
+      const seg = lib[m.segment];
+      audio.lastMatch = { id: seg.id, offset: m.offset, ber: m.ber };
+      audio.lastMatchPos =
+        seg.kind !== 'manual' ? 'mid' : m.offset < EDGE ? 'start' : m.offset + K > seg.hashes.length - EDGE ? 'end' : 'mid';
+    }
   } else if (!heard.length) {
     return { matched: false, heard: false };
   }
@@ -138,12 +148,14 @@ export function info() {
     ...audio,
     listening: Date.now() - lastBatchAt < 5000,
     learnedSec: Math.round(libFrames() * 0.043),
+    typicalSec: breakLens && breakLens.length ? [...breakLens].sort((a, b) => a - b)[breakLens.length >> 1] : DEFAULT_BREAK_SEC,
     segments: lib ? lib.length : 0,
   };
 }
 
 export async function ensureLoaded() {
   await loadLib();
+  await loadBreakLens();
 }
 
 export function streak() {
@@ -152,6 +164,21 @@ export function streak() {
 
 export function secondsSinceMatch() {
   return audio.lastMatchAt ? (Date.now() - audio.lastMatchAt) / 1000 : Infinity;
+}
+
+export function lastMatchPos() {
+  return audio.lastMatchPos;
+}
+
+async function loadBreakLens() {
+  if (!breakLens) ({ breakLens = [] } = await chrome.storage.local.get('breakLens'));
+  return breakLens;
+}
+
+// האורך הרגיל של הפסקה, לפי ההפסקות שסימנת בלחיצה (חציון של 10 האחרונות)
+export async function typicalBreakSec() {
+  const arr = [...(await loadBreakLens())].sort((a, b) => a - b);
+  return arr.length ? arr[arr.length >> 1] : DEFAULT_BREAK_SEC;
 }
 
 export function isHearing() {
@@ -200,14 +227,21 @@ export async function breakEnded(endReason, log) {
 
   if (c.reason === 'manual' && (endReason === 'manual' || endReason === 'new-song')) {
     await addSegment(c.frames.slice(0, Math.max(0, c.frames.length - TRIM_END)), log, 'manual');
+    if (endReason === 'manual' && secs >= 20 && secs <= 600) {
+      await loadBreakLens();
+      breakLens.push(Math.round(secs));
+      while (breakLens.length > 10) breakLens.shift();
+      await chrome.storage.local.set({ breakLens });
+    }
   }
 }
 
 export async function forget(log) {
   lib = [];
-  await chrome.storage.local.set({ adLibrary: [] });
+  breakLens = [];
+  await chrome.storage.local.set({ adLibrary: [], breakLens: [] });
   await log('forgot-all', {});
 }
 
 // לבדיקות בלבד
-export const _test = { reset: () => { lib = null; recent = []; collect = null; tail = null; Object.assign(audio, { status: 'none', streak: 0, lastMatchAt: 0, lastMatch: null, silentSince: 0 }); } };
+export const _test = { reset: () => { lib = null; breakLens = null; recent = []; collect = null; tail = null; Object.assign(audio, { status: 'none', streak: 0, lastMatchAt: 0, lastMatch: null, silentSince: 0 }); } };
