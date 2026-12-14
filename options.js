@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 const send = (msg) => chrome.runtime.sendMessage(msg);
 
 const TEXT = ['playlistUrl', 'clientId', 'deviceName', 'keywords'];
-const NUM = ['noSongDelaySec', 'staleSongMin', 'minBreakSec', 'maxBreakSec', 'cooldownSec', 'soundConsecutive', 'soundThreshold', 'soundReturnSec'];
+const NUM = ['noSongDelaySec', 'staleSongMin', 'minBreakSec', 'maxBreakSec', 'cooldownSec', 'soundConsecutive', 'soundThreshold', 'soundReturnSec', 'learnBreaks'];
 const BOOL = ['shuffle', 'only88', 'detectSound', 'detectNoSong', 'detectKeywords', 'detectStaleSong', 'returnOnNewSong'];
 
 function driver() {

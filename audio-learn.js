@@ -148,6 +148,7 @@ export function info() {
     ...audio,
     listening: Date.now() - lastBatchAt < 5000,
     learnedSec: Math.round(libFrames() * 0.043),
+    learnedBreaks: breakLens ? breakLens.length : 0,
     typicalSec: breakLens && breakLens.length ? [...breakLens].sort((a, b) => a - b)[breakLens.length >> 1] : DEFAULT_BREAK_SEC,
     segments: lib ? lib.length : 0,
   };
@@ -176,6 +177,10 @@ async function loadBreakLens() {
 }
 
 // האורך הרגיל של הפסקה, לפי ההפסקות שסימנת בלחיצה (חציון של 10 האחרונות)
+export async function learnedBreakCount() {
+  return (await loadBreakLens()).length;
+}
+
 export async function typicalBreakSec() {
   const arr = [...(await loadBreakLens())].sort((a, b) => a - b);
   return arr.length ? arr[arr.length >> 1] : DEFAULT_BREAK_SEC;

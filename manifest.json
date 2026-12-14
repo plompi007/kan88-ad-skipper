@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "דילוג פרסומות כאן 88",
   "short_name": "88 בלי פרסומות",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "מזהה הפסקות פרסומות בשידור החי של כאן 88, משתיק את הרדיו ומנגן במקום פלייליסט מספוטיפיי, ואז חוזר לרדיו.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxFatZgrpqnWDoEM95HdWxrfdzVvazU89rvuEhTAbnPm28YFdaqSouds+aiZggwoWiDx41aZt49M9j0FYKVnxz5Q222BxekOAZ8P+8te+NkmybdA57TNy0Bx95PZ5zaMzOQhlq8wJKa9vlSZzLmBxDfU4hwQX7d0+6VC3crtua03OumjEk21ZkY0aHlwCz8HaP7D8ooXn0ZRSqUl9gbgGjZAa2O6y1p8yCI5e5cpyc12O3sFswW8pFBaPh/zqH+gVXEBHTwxuCc9eP/XD7x9eSrImHonKl6LRtdJYehwNBVgjAemyMNkBoKBU9fgXvc19O+F9uuuravZXyvt+Ip0L2QIDAQAB",
   "default_locale": "he",

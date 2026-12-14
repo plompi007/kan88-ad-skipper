@@ -12,7 +12,13 @@ const REASONS = {
 async function render() {
   const { state: s, settings, audio } = await send({ type: 'get-status' });
   $('enabled').checked = settings.enabled;
-  if (s.mode === 'break') {
+  const toLearn = Math.max(0, (settings.learnBreaks ?? 3) - (audio?.learnedBreaks || 0));
+  if (s.mode === 'break' && s.learnOnly) {
+    const secs = Math.round((Date.now() - s.breakStart) / 1000);
+    $('mode').textContent = `🔴 מסמן הפסקה (${secs} שנ')`;
+    $('radio').textContent = 'הרדיו ממשיך להתנגן. לחץ שוב כשהשיר חוזר.';
+    $('toggle').textContent = 'השיר חזר: סיום סימון';
+  } else if (s.mode === 'break') {
     const secs = Math.round((Date.now() - s.breakStart) / 1000);
     $('mode').textContent = `🎵 ספוטיפיי מנגן (${secs} שנ')`;
     $('radio').textContent =
@@ -23,7 +29,7 @@ async function render() {
   } else {
     $('mode').textContent = s.kanTabId == null ? 'לא מצאתי לשונית של כאן 88' : s.kanPlaying ? '📻 הרדיו מנגן' : 'הרדיו פתוח אבל לא מנגן';
     $('radio').textContent = s.program ? `תוכנית: ${s.program}` : '';
-    $('toggle').textContent = 'פרסומת עכשיו ← ספוטיפיי';
+    $('toggle').textContent = toLearn ? 'הפסקה התחילה: סמן' : 'פרסומת עכשיו ← ספוטיפיי';
   }
   $('song').textContent = s.song ? `עכשיו: ${s.song}` : s.kanTabId != null ? 'עכשיו: אין שיר מזוהה' : '';
   $('error').textContent = s.lastError || (!settings.playlistUrl ? 'צריך להגדיר פלייליסט בהגדרות.' : '');
@@ -39,9 +45,11 @@ async function render() {
         : 'מתחיל להאזין לרדיו…';
   const mins = Math.floor((audio?.learnedSec || 0) / 60);
   const secs = (audio?.learnedSec || 0) % 60;
-  $('learned').textContent = audio?.learnedSec
-    ? `למדתי ${mins ? `${mins} דק' ו-` : ''}${secs} שנ' של פרסומות.`
-    : 'עוד לא למדתי פרסומות. בהפסקה הבאה לחץ על הכפתור כשהיא מתחילה וכשהיא נגמרת.';
+  $('learned').textContent =
+    (audio?.learnedSec ? `למדתי ${mins ? `${mins} דק' ו-` : ''}${secs} שנ' של פרסומות. ` : '') +
+    (toLearn
+      ? `עוד ${toLearn} הפסקות לסמן: לחץ כשהפרסומות מתחילות וכשהשיר חוזר. בינתיים הרדיו לא מושתק.`
+      : 'מעביר לספוטיפיי לבד כשאני מזהה הפסקה.');
   $('captureRow').hidden = !(s.kanPlaying && !s.tabCapture && audio?.status === 'silent');
 }
 

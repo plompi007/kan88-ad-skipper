@@ -37,6 +37,7 @@ const EMPTY_STATE = {
   cooldownUntil: 0,
   lastError: '',
   tabCapture: false, // מאזינים לשמע דרך הלשונית כולה (אחרי אישור בלחיצה)
+  learnOnly: false, // הפסקה מסומנת ללמידה: הרדיו ממשיך להתנגן וספוטיפיי לא מופעל
 };
 
 async function getState() {
@@ -60,6 +61,9 @@ async function updateBadge(s) {
   } else if (s.lastError) {
     text = '!';
     color = '#dc2626';
+  } else if (s.mode === 'break' && s.learnOnly) {
+    text = 'REC';
+    color = '#f59e0b';
   } else if (s.mode === 'break') {
     text = '♪';
     color = '#1db954';
@@ -108,6 +112,14 @@ async function startBreak(reason) {
     const settings = await getSettings();
     const s = await getState();
     if (s.mode === 'break') return;
+    // בהפסקות הראשונות רק מסמנים: הרדיו ממשיך להתנגן כדי שתשמע מתי השיר חוזר
+    const learnOnly = reason === 'manual' && (await audioLearn.learnedBreakCount()) < settings.learnBreaks;
+    if (learnOnly) {
+      await audioLearn.breakStarted(reason, log);
+      await setState({ mode: 'break', learnOnly: true, breakStart: Date.now(), breakReason: reason, songAtBreak: s.song || s.lastNonEmptySong, lastError: '' });
+      await log('break-start', { reason, song: s.song, note: 'learn-only' });
+      return;
+    }
     if (!settings.playlistUrl) {
       await setState({ lastError: 'לא הוגדר פלייליסט. פתח את ההגדרות של התוסף.' });
       await log('error', { note: 'no-playlist' });
@@ -123,6 +135,7 @@ async function startBreak(reason) {
     await audioLearn.breakStarted(reason, log);
     await setState({
       mode: 'break',
+      learnOnly: false,
       breakStart: Date.now(),
       breakReason: reason,
       songAtBreak: s.song || s.lastNonEmptySong,
@@ -141,11 +154,12 @@ async function endBreak(reason) {
     const settings = await getSettings();
     const s = await getState();
     if (s.mode !== 'break') return;
-    await setRadioMuted(s, false);
-    const res = await driverFor(settings).pause(settings);
+    const res = s.learnOnly ? { ok: true, note: 'learn-only' } : await driverFor(settings).pause(settings);
+    if (!s.learnOnly) await setRadioMuted(s, false);
     const secs = Math.round((Date.now() - s.breakStart) / 1000);
     await setState({
       mode: 'radio',
+      learnOnly: false,
       breakStart: 0,
       breakReason: '',
       cooldownUntil: Date.now() + settings.cooldownSec * 1000,
@@ -168,6 +182,11 @@ async function evaluate() {
     const elapsed = (now - s.breakStart) / 1000;
     if (!settings.enabled) return endBreak('disabled');
     if (s.kanTabId == null) return endBreak('radio-closed');
+    if (s.learnOnly) {
+      // בסימון מחכים ללחיצה שלך. אם נשכח, מפסיקים אחרי 10 דקות בלי ללמוד כלום
+      if (elapsed >= 600) return endBreak('max-time');
+      return;
+    }
     if (elapsed >= settings.maxBreakSec) return endBreak('max-time');
     // חוזרים כשכבר כמה שניות לא נשמע צליל מוכר, אבל רק אם הצליל האחרון היה סוף של הפסקה,
     // או שעבר כבר בערך האורך הרגיל של הפסקה. אחרי הקלטת הפתיחה יכולות לבוא פרסומות חדשות.
@@ -193,7 +212,13 @@ async function evaluate() {
   if (!settings.enabled || !s.kanPlaying || s.kanTabId == null) return;
   if (settings.only88 && !s.kan88) return;
   // צליל מוכר הוא סימן חזק, אז הוא לא מחכה לסוף זמן ההמתנה אחרי חזרה
-  if (settings.detectSound && audioLearn.streak() >= settings.soundConsecutive) return startBreak('sound');
+  if (
+    settings.detectSound &&
+    audioLearn.streak() >= settings.soundConsecutive &&
+    (await audioLearn.learnedBreakCount()) >= settings.learnBreaks
+  ) {
+    return startBreak('sound');
+  }
   if (now < s.cooldownUntil) return;
 
   const re = settings.detectKeywords ? keywordRegex(settings) : null;

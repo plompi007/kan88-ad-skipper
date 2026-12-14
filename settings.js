@@ -14,6 +14,7 @@ export const DEFAULTS = {
   soundThreshold: 0.25, // כמה שונה מותר להיות (0 = זהה לגמרי, 0.5 = לא קשור)
   soundConsecutive: 2, // כמה שניות ברצף של התאמה לפני שעוברים לספוטיפיי
   soundReturnSec: 20, // כמה שניות בלי פרסומת מוכרת לפני חזרה לרדיו
+  learnBreaks: 3, // כמה הפסקות מסמנים בהתחלה בלי להשתיק את הרדיו (כדי לשמוע מתי השיר חוזר)
   detectNoSong: false,
   noSongDelaySec: 20,
   detectStaleSong: false,
