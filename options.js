@@ -5,7 +5,7 @@ const send = (msg) => chrome.runtime.sendMessage(msg);
 
 const TEXT = ['playlistUrl', 'clientId', 'deviceName', 'keywords'];
 const NUM = ['noSongDelaySec', 'staleSongMin', 'minBreakSec', 'maxBreakSec', 'cooldownSec', 'soundConsecutive', 'soundThreshold', 'soundReturnSec', 'learnBreaks'];
-const BOOL = ['shuffle', 'only88', 'detectSound', 'detectNoSong', 'detectKeywords', 'detectStaleSong', 'returnOnNewSong'];
+const BOOL = ['shuffle', 'only88', 'detectSound', 'detectNoSong', 'detectKeywords', 'detectStaleSong', 'returnOnNewSong', 'autoLearn'];
 
 function driver() {
   return document.querySelector('input[name=driver]:checked')?.value || 'tab';
@@ -66,6 +66,8 @@ const LABELS = {
   'break-end': '← רדיו',
   'spotify-error': 'שגיאת ספוטיפיי',
   'spotify-blocked': 'כרום חסם ניגון',
+  'spotify-not-playing': 'ספוטיפיי לא מנגן, חזרתי לרדיו',
+  'library-cleaned': 'ניקיתי את מה שנלמד לבד',
   error: 'שגיאה',
   learned: 'למדתי',
   unlearned: 'מחקתי מהלמידה',

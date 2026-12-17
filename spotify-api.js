@@ -185,6 +185,18 @@ export async function play(settings) {
   }
 }
 
+// האם ספוטיפיי באמת מנגן (204 = שום דבר לא מנגן)
+export async function isPlaying() {
+  try {
+    const r = await api('GET', '/me/player');
+    if (r.status === 204) return { known: true, playing: false };
+    if (!r.ok) return { known: false, playing: false };
+    return { known: true, playing: Boolean(r.json?.is_playing) };
+  } catch {
+    return { known: false, playing: false };
+  }
+}
+
 export async function pause() {
   try {
     const r = await api('PUT', '/me/player/pause');

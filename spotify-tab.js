@@ -85,6 +85,15 @@ export async function pause() {
   return res?.ok ? { ok: true, note: `tab:${res.note}` } : { ok: false, error: 'לא הצלחתי לעצור את ספוטיפיי בלשונית.' };
 }
 
+// האם ספוטיפיי באמת מנגן בלשונית
+export async function isPlaying() {
+  const tab = await findTab();
+  if (!tab) return { known: true, playing: false };
+  const res = await send(tab.id, { type: 'spotify-status' });
+  if (typeof res?.playing !== 'boolean') return { known: false, playing: false };
+  return { known: true, playing: res.playing };
+}
+
 export async function forgetTab(tabId) {
   const { spotifyTabId } = await chrome.storage.session.get('spotifyTabId');
   if (spotifyTabId === tabId) await chrome.storage.session.remove('spotifyTabId');

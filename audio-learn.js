@@ -6,8 +6,8 @@ import './fingerprint.js';
 const FP = globalThis.KanFP;
 const K = 60; // חלון השוואה: 60 פריימים, כ-2.6 שניות
 const RECENT_MAX = 1200; // כ-50 שניות אחרונות
-const PRE_ROLL = 140; // כ-6 שניות לפני הלחיצה, כדי שההקלטה שפותחת את ההפסקה תיכנס גם בלחיצה מאוחרת
-const TRIM_END = 47; // כ-2 שניות לפני הלחיצה על חזרה (שם כבר חזר שיר)
+const PRE_ROLL = 70; // כ-3 שניות לפני הלחיצה, כדי שההקלטה שפותחת את ההפסקה תיכנס גם בלחיצה מאוחרת
+const TRIM_END = 117; // כ-5 שניות לפני הלחיצה על חזרה (שם כבר חזר שיר)
 const MIN_SEGMENT = 140; // קטע קצר מ-6 שניות לא נשמר
 const LIB_MAX = 56000; // כ-40 דקות של פרסומות
 const FALSE_ALARM_SEC = 30;
@@ -33,11 +33,24 @@ const audio = {
   lastMatchPos: '', // start | mid | end: איפה בהפסקה נמצא הצליל המוכר האחרון
 };
 let breakLens = null;
+let cleanedNote = null; // מה נמחק בניקוי של גרסה 1.4, לרישום ביומן
 
 async function loadLib() {
   if (lib) return lib;
   const { adLibrary = [] } = await chrome.storage.local.get('adLibrary');
   lib = adLibrary.map((s) => ({ id: s.id, created: s.created, kind: s.kind || 'auto', hashes: FP.decode(s.b64) }));
+  // ניקוי חד-פעמי בגרסה 1.4: הלמידה האוטומטית למדה גם שירים, והקטעים שסומנו כללו קצת שיר בקצוות
+  const { libCleanedV14 } = await chrome.storage.local.get('libCleanedV14');
+  if (!libCleanedV14) {
+    const before = libFrames();
+    lib = lib
+      .filter((s) => s.kind === 'manual')
+      .map((s) => ({ ...s, hashes: s.hashes.slice(70, Math.max(70, s.hashes.length - 70)) }))
+      .filter((s) => s.hashes.length >= MIN_SEGMENT);
+    await saveLib();
+    await chrome.storage.local.set({ libCleanedV14: true });
+    cleanedNote = { before: Math.round(before * 0.043), after: Math.round(libFrames() * 0.043) };
+  }
   return lib;
 }
 
@@ -71,7 +84,7 @@ async function removeAround(match, log) {
   const b = Math.min(seg.hashes.length, match.offset + K + 40);
   const parts = [seg.hashes.slice(0, a), seg.hashes.slice(b)].filter((p) => p.length >= MIN_SEGMENT);
   // אחרי חיתוך כבר לא ידוע איפה בהפסקה נמצא כל חלק
-  lib.splice(i, 1, ...parts.map((h, j) => ({ id: seg.id + j + 1, created: seg.created, kind: 'auto', hashes: h })));
+  lib.splice(i, 1, ...parts.map((h, j) => ({ id: seg.id + j + 1, created: seg.created, kind: 'cut', hashes: h })));
   await saveLib();
   await log('unlearned', { seconds: Math.round((b - a) * 0.043) });
 }
@@ -108,6 +121,10 @@ export async function onHashes(msg, { log, kanPlaying }) {
   }
 
   await loadLib();
+  if (cleanedNote) {
+    await log('library-cleaned', { note: `${cleanedNote.before}s -> ${cleanedNote.after}s` });
+    cleanedNote = null;
+  }
   let matched = false;
   if (lib.length && recent.length >= K && heard.length) {
     const win = Uint32Array.from(recent.slice(-K));
@@ -190,10 +207,10 @@ export function isHearing() {
   return Date.now() - lastBatchAt < 5000 && audio.status === 'ok';
 }
 
-export async function breakStarted(reason, log) {
+export async function breakStarted(reason, log, { autoLearn = false } = {}) {
   // חזרתי לרדיו באמצע הפסקה (פרסומת שלא הכרתי) ומיד נשמעה שוב פרסומת מוכרת:
   // מה שהיה ביניהן הוא כנראה פרסומת חדשה, אז לומדים אותו
-  if (reason === 'sound' && tail && Date.now() - tail.at <= TAIL_SEC * 1000) {
+  if (autoLearn && reason === 'sound' && tail && Date.now() - tail.at <= TAIL_SEC * 1000) {
     await addSegment(tail.frames.slice(0, Math.max(0, tail.frames.length - K)), log, 'new-between-breaks');
   }
   tail = null;
@@ -209,7 +226,7 @@ export async function breakStarted(reason, log) {
   if (reason !== 'sound') audio.lastMatchAt = Date.now(); // נותן לחלון החזרה להתחיל מעכשיו
 }
 
-export async function breakEnded(endReason, log) {
+export async function breakEnded(endReason, log, { autoLearn = false } = {}) {
   const c = collect;
   collect = null;
   audio.streak = 0;
@@ -223,6 +240,7 @@ export async function breakEnded(endReason, log) {
       await removeAround(c.trigger, log);
       return;
     }
+    if (!autoLearn) return;
     for (const [a, b] of c.newRuns) await addSegment(c.frames.slice(Math.max(0, a - 23), b + 23), log, 'new-in-break');
     if (endReason === 'sound-ended' && c.unmatchedFrom >= 0) {
       tail = { at: Date.now(), frames: c.frames.slice(Math.max(0, c.unmatchedFrom - 23)) };

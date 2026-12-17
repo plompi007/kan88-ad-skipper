@@ -35,6 +35,7 @@ const EMPTY_STATE = {
   breakReason: '',
   songAtBreak: '',
   cooldownUntil: 0,
+  spotifyFailAt: 0,
   lastError: '',
   tabCapture: false, // מאזינים לשמע דרך הלשונית כולה (אחרי אישור בלחיצה)
   learnOnly: false, // הפסקה מסומנת ללמידה: הרדיו ממשיך להתנגן וספוטיפיי לא מופעל
@@ -104,6 +105,13 @@ async function setRadioMuted(s, muted) {
 
 // ---------- הפסקה: התחלה וסיום ----------
 let busy = false;
+// בדיקה שספוטיפיי באמת מנגן, כדי שלא יישאר שקט
+const SPOTIFY_FIRST_CHECK_SEC = 4;
+const SPOTIFY_CHECK_EVERY_SEC = 5;
+const SPOTIFY_FAIL_PAUSE_MIN = 10; // אחרי שספוטיפיי לא ניגן, לא עוברים לבד בזמן הזה
+let spotifyCheck = { at: 0, misses: 0, running: false };
+const NOT_PLAYING_ERROR =
+  'ספוטיפיי לא התחיל לנגן, אז החזרתי את הרדיו. היכנס ללשונית של ספוטיפיי ולחץ שם פעם אחת על נגן ואז על עצור.';
 
 async function startBreak(reason) {
   if (busy) return;
@@ -132,7 +140,8 @@ async function startBreak(reason) {
       return;
     }
     await setRadioMuted(s, true);
-    await audioLearn.breakStarted(reason, log);
+    await audioLearn.breakStarted(reason, log, { autoLearn: settings.autoLearn });
+    spotifyCheck = { at: Date.now(), misses: 0, running: false };
     await setState({
       mode: 'break',
       learnOnly: false,
@@ -147,7 +156,7 @@ async function startBreak(reason) {
   }
 }
 
-async function endBreak(reason) {
+async function endBreak(reason, error = '', spotifyFailed = false) {
   if (busy) return;
   busy = true;
   try {
@@ -163,10 +172,11 @@ async function endBreak(reason) {
       breakStart: 0,
       breakReason: '',
       cooldownUntil: Date.now() + settings.cooldownSec * 1000,
-      lastError: res.ok ? '' : res.error || '',
+      lastError: error || (res.ok ? '' : res.error || ''),
+      ...(spotifyFailed ? { spotifyFailAt: Date.now() } : {}),
     });
     await log('break-end', { reason, seconds: secs, song: s.song, note: res.ok ? res.note : res.error });
-    await audioLearn.breakEnded(reason, log);
+    await audioLearn.breakEnded(reason, log, { autoLearn: settings.autoLearn });
   } finally {
     busy = false;
   }
@@ -188,6 +198,26 @@ async function evaluate() {
       return;
     }
     if (elapsed >= settings.maxBreakSec) return endBreak('max-time');
+    // אם ספוטיפיי לא מנגן, אין טעם להשאיר את הרדיו מושתק
+    if (
+      elapsed >= SPOTIFY_FIRST_CHECK_SEC &&
+      !spotifyCheck.running &&
+      now - spotifyCheck.at >= SPOTIFY_CHECK_EVERY_SEC * 1000
+    ) {
+      spotifyCheck.running = true;
+      spotifyCheck.at = now;
+      try {
+        const st = await driverFor(settings).isPlaying();
+        if (st.known && !st.playing) spotifyCheck.misses++;
+        else if (st.known) spotifyCheck.misses = 0;
+      } finally {
+        spotifyCheck.running = false;
+      }
+      if (spotifyCheck.misses >= 2) {
+        await log('spotify-not-playing', {});
+        return endBreak('spotify-not-playing', NOT_PLAYING_ERROR, true);
+      }
+    }
     // חוזרים כשכבר כמה שניות לא נשמע צליל מוכר, אבל רק אם הצליל האחרון היה סוף של הפסקה,
     // או שעבר כבר בערך האורך הרגיל של הפסקה. אחרי הקלטת הפתיחה יכולות לבוא פרסומות חדשות.
     if (
@@ -211,6 +241,8 @@ async function evaluate() {
 
   if (!settings.enabled || !s.kanPlaying || s.kanTabId == null) return;
   if (settings.only88 && !s.kan88) return;
+  // ספוטיפיי לא ניגן בפעם הקודמת: לא משתיקים שוב את הרדיו עד שתלחץ בעצמך או שיעברו 10 דקות
+  if (s.spotifyFailAt && now - s.spotifyFailAt < SPOTIFY_FAIL_PAUSE_MIN * 60000) return;
   // צליל מוכר הוא סימן חזק, אז הוא לא מחכה לסוף זמן ההמתנה אחרי חזרה
   if (
     settings.detectSound &&
@@ -304,11 +336,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case 'spotify-tab-status': {
         const s = await getState();
-        if (s.mode === 'break' && !msg.playing) {
-          await setState({
-            lastError: 'הדפדפן לא נתן לספוטיפיי להתחיל לבד. היכנס ללשונית של ספוטיפיי ולחץ שם פעם אחת על נגן.',
-          });
+        if (s.mode === 'break' && !s.learnOnly && !msg.playing) {
+          // הדפדפן לא נתן לספוטיפיי להתחיל לבד: מחזירים מיד את הרדיו במקום להשאיר שקט
           await log('spotify-blocked', {});
+          await endBreak('spotify-blocked', NOT_PLAYING_ERROR, true);
         }
         return {};
       }
@@ -326,7 +357,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case 'toggle-break':
         return toggleBreak();
       case 'clear-error':
-        await setState({ lastError: '' });
+        await setState({ lastError: '', spotifyFailAt: 0 });
         return {};
       case 'spotify-connect':
         return spotifyApi.connect(await getSettings());
@@ -365,6 +396,7 @@ async function toggleBreak() {
   if (s.mode === 'break') {
     await endBreak('manual');
   } else {
+    await setState({ spotifyFailAt: 0 }); // לחיצה שלך מחזירה את המעבר האוטומטי
     await startBreak('manual');
   }
   return { state: await getState() };
